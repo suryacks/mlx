@@ -188,10 +188,14 @@ class TestLoad(mlx_tests.MLXTestCase):
         save_file = os.path.join(save_dir, "a.safetensors")
         mx.save_safetensors(save_file, {"a": mx.ones((4,))})
 
-        # Safetensors has no float64, so this fails after the file is opened.
-        with mx.stream(mx.cpu):
-            with self.assertRaises(Exception):
-                mx.save_safetensors(save_file, {"a": mx.ones((4,), dtype=mx.float64)})
+        # The input fails to evaluate while the new file is being written.
+        bad_file = os.path.join(self.test_dir, "truncated_input.npy")
+        np.save(bad_file, np.arange(16, dtype=np.float32))
+        with open(bad_file, "r+b") as f:
+            f.truncate(os.path.getsize(bad_file) - 32)
+        bad = mx.load(bad_file, stream=mx.cpu)
+        with self.assertRaises(Exception):
+            mx.save_safetensors(save_file, {"a": bad})
         out = mx.load(save_file)["a"]
         self.assertTrue(mx.array_equal(out, mx.ones((4,))))
         self.assertEqual(os.listdir(save_dir), ["a.safetensors"])
@@ -264,6 +268,36 @@ class TestLoad(mlx_tests.MLXTestCase):
                         self.assertTrue(
                             mx.array_equal(load_dict["test"], save_dict["test"])
                         )
+
+    def test_save_and_load_safetensors_float64(self):
+        expected = np.arange(6, dtype=np.float64).reshape(2, 3) / 3
+
+        # A file written to the spec by another library
+        data = expected.tobytes()
+        header = json.dumps(
+            {"a": {"dtype": "F64", "shape": [2, 3], "data_offsets": [0, len(data)]}}
+        ).encode()
+        load_file = os.path.join(self.test_dir, "f64_reference.safetensors")
+        with open(load_file, "wb") as f:
+            f.write(struct.pack("<Q", len(header)))
+            f.write(header)
+            f.write(data)
+        out = mx.load(load_file, stream=mx.cpu)["a"]
+        self.assertEqual(out.dtype, mx.float64)
+        self.assertTrue(np.array_equal(np.array(out), expected))
+
+        # Round trip, mixed with a smaller dtype
+        save_file = os.path.join(self.test_dir, "f64.safetensors")
+        with mx.stream(mx.cpu):
+            arrays = {
+                "a": mx.array(expected, mx.float64),
+                "b": mx.ones((3,), dtype=mx.float16),
+            }
+            mx.save_safetensors(save_file, arrays)
+            out = mx.load(save_file)
+        self.assertEqual(out["a"].dtype, mx.float64)
+        self.assertTrue(np.array_equal(np.array(out["a"]), expected))
+        self.assertTrue(mx.array_equal(out["b"], arrays["b"]))
 
     def test_save_safetensors_aligns_arrays(self):
         arrays = {

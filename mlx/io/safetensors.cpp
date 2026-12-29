@@ -18,6 +18,7 @@ using json = nlohmann::json;
 #define ST_F16 "F16"
 #define ST_BF16 "BF16"
 #define ST_F32 "F32"
+#define ST_F64 "F64"
 
 #define ST_BOOL "BOOL"
 #define ST_I8 "I8"
@@ -41,6 +42,8 @@ std::string dtype_to_safetensor_str(Dtype t) {
   switch (t) {
     case float32:
       return ST_F32;
+    case float64:
+      return ST_F64;
     case bfloat16:
       return ST_BF16;
     case float16:
@@ -73,6 +76,8 @@ std::string dtype_to_safetensor_str(Dtype t) {
 Dtype dtype_from_safetensor_str(std::string_view str) {
   if (str == ST_F32) {
     return float32;
+  } else if (str == ST_F64) {
+    return float64;
   } else if (str == ST_F16) {
     return float16;
   } else if (str == ST_BF16) {
